@@ -1,1 +1,4 @@
+pyTelegramBotAPI
 google-genai
+Flask
+schedule

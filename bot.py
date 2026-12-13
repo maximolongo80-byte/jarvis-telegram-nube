@@ -1,104 +1,136 @@
-import datetime
-import json
 import os
-import re
 import time
-import urllib.error
-import urllib.request
+import threading
+import urllib.parse
+import schedule
+import telebot
+from flask import Flask
 from google import genai
-from google.genai import types
 
-CLAVE_API = os.environ.get("CLAVE_API", "").strip()
-TELEGRAM_TOKEN = re.sub(r"\s+", "", os.environ.get("TELEGRAM_TOKEN", ""))
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "8469526997").strip()
+# ==========================================
+# 1. CONFIGURACIÓN Y VARIABLES DE ENTORNO
+# ==========================================
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
+CLAVE_API = os.environ.get("CLAVE_API")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
-if not CLAVE_API or not TELEGRAM_TOKEN:
-  raise RuntimeError(
-      "Faltan configurar CLAVE_API o TELEGRAM_TOKEN en las variables de"
-      " entorno."
-  )
+# Inicializamos el bot de Telegram y el cliente de Gemini
+bot = telebot.TeleBot(TELEGRAM_TOKEN)
+client = genai.Client(api_key=CLAVE_API)
 
-cliente_ia = genai.Client(api_key=CLAVE_API)
-chat_jarvis = cliente_ia.chats.create(
-    model="gemini-3.5-flash-lite",
-    config=types.GenerateContentConfig(
-        system_instruction=(
-            "Sos J.A.R.V.I.S., el asistente personal de Máximo. Respondé en"
-            " español, de forma amigable, clara y breve."
-        )
-    ),
+# Personalidad de J.A.R.V.I.S.
+INSTRUCCIONES_JARVIS = (
+    "Sos J.A.R.V.I.S., un asistente virtual inteligente, leal, claro y con un toque "
+    "de humor sutil estilo Tony Stark. Hablás en español argentino de forma natural, "
+    "directa y útil. Tus respuestas en Telegram deben ser concisas y fáciles de leer en el celular."
 )
 
+# ==========================================
+# 2. MINI SERVIDOR WEB (PARA QUE RENDER NO LO DUERMA)
+# ==========================================
+app = Flask(__name__)
 
-def enviar_mensaje(chat_id, texto):
-  url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-  payload = json.dumps({"chat_id": str(chat_id), "text": str(texto)}).encode(
-      "utf-8"
-  )
-  req = urllib.request.Request(
-      url,
-      data=payload,
-      headers={"Content-Type": "application/json"},
-      method="POST",
-  )
-  with urllib.request.urlopen(req, timeout=8) as resp:
-    data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-    return bool(data.get("ok"))
+@app.route("/")
+def inicio():
+    return "J.A.R.V.I.S. esta en linea y operativo al 100%.", 200
 
+def correr_servidor_web():
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
 
-def obtener_updates(offset=None):
-  url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates?timeout=5"
-  if offset is not None:
-    url += f"&offset={offset}"
-  with urllib.request.urlopen(url, timeout=10) as resp:
-    return json.loads(resp.read().decode("utf-8", errors="ignore"))
-
-
-def responder(texto):
-  limpio = (texto or "").strip()
-  minuscula = limpio.lower()
-
-  if minuscula in ("hola jarvis", "hola jarvis!", "jarvis", "hola"):
-    return "Hola Maximo"
-
-  if "hora" in minuscula and len(minuscula) < 35:
-    return f"Son las {datetime.datetime.now().strftime('%H:%M')}, Maximo."
-
-  if ("fecha" in minuscula or "dia" in minuscula or "día" in minuscula) and len(
-      minuscula
-  ) < 35:
-    return f"Hoy es {datetime.datetime.now().strftime('%d/%m/%Y')}, Maximo."
-
-  try:
-    res = chat_jarvis.send_message(limpio)
-    return res.text.strip() if res.text else "No recibí respuesta esta vez."
-  except Exception as e:
-    print(f"[Error Gemini]: {e}")
-    return "Tuve un problema al consultar a Gemini."
-
-
-def main():
-  print("J.A.R.V.I.S. nube iniciado...")
-  offset = None
-  while True:
+# ==========================================
+# 3. MENSAJES AUTOMÁTICOS PROGRAMADOS
+# ==========================================
+def reporte_automatico():
+    if not TELEGRAM_CHAT_ID:
+        return
     try:
-      data = obtener_updates(offset=offset)
-      if data.get("ok"):
-        for item in data.get("result", []):
-          offset = item["update_id"] + 1
-          msg = item.get("message") or item.get("edited_message")
-          if not msg:
-            continue
-          texto = msg.get("text")
-          remitente = str(msg.get("chat", {}).get("id", ""))
-          if texto and remitente == TELEGRAM_CHAT_ID:
-            respuesta = responder(texto)
-            enviar_mensaje(remitente, respuesta)
+        prompt = (
+            "Genera un saludo breve y con estilo J.A.R.V.I.S. para avisar que todos "
+            "los sistemas en la nube siguen activos, estables y listos para ayudar."
+        )
+        respuesta = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=f"{INSTRUCCIONES_JARVIS}\n\nTarea: {prompt}"
+        )
+        bot.send_message(TELEGRAM_CHAT_ID, f"🤖 *Reporte de sistema:*\n{respuesta.text}", parse_mode="Markdown")
     except Exception as e:
-      print(f"[Aviso bucle]: {e}")
-      time.sleep(2)
-    time.sleep(0.2)
+        print(f"Error enviando reporte automatico: {e}")
 
+def correr_reloj():
+    # En Render la hora del servidor es UTC (3 horas adelante de Argentina).
+    # 13:00 UTC equivale a las 10:00 AM de Argentina.
+    schedule.every().day.at("13:00").do(reporte_automatico)
+    while True:
+        schedule.run_pending()
+        time.sleep(30)
 
+# ==========================================
+# 4. COMANDOS Y RESPUESTAS DE TELEGRAM
+# ==========================================
+@bot.message_handler(commands=["start", "ayuda"])
+def bienvenida(mensaje):
+    texto = (
+        "⚡ *Sistemas J.A.R.V.I.S. en línea.*\n\n"
+        "Podés hablarme de lo que quieras o pedirme cosas como:\n"
+        "• `youtube [nombre del video o canción]` para mandarte el enlace directo.\n"
+        "• Cualquier pregunta o idea para charlar."
+    )
+    bot.reply_to(mensaje, texto, parse_mode="Markdown")
+
+@bot.message_handler(func=lambda message: True)
+def responder_mensaje(mensaje):
+    texto_usuario = mensaje.text.strip()
+    texto_minuscula = texto_usuario.lower()
+
+    # Si pedís abrir o buscar algo en YouTube
+    if texto_minuscula.startswith("youtube") or "poneme en youtube" in texto_minuscula or "abrime youtube" in texto_minuscula:
+        busqueda = (
+            texto_minuscula
+            .replace("abrime youtube", "")
+            .replace("poneme en youtube", "")
+            .replace("youtube", "")
+            .strip()
+        )
+        if busqueda:
+            query = urllib.parse.quote_plus(busqueda)
+            url = f"https://www.youtube.com/results?search_query={query}"
+            bot.reply_to(mensaje, f"🎬 Acá tenés el acceso directo en YouTube para *{busqueda}*:\n{url}", parse_mode="Markdown")
+        else:
+            bot.reply_to(mensaje, "🎬 Abrí YouTube directo desde acá:\nhttps://www.youtube.com")
+        return
+
+    # Respuesta normal usando Gemini
+    try:
+        bot.send_chat_action(mensaje.chat.id, "typing")
+        respuesta = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=f"{INSTRUCCIONES_JARVIS}\n\nUsuario dice: {texto_usuario}"
+        )
+        bot.reply_to(mensaje, respuesta.text)
+    except Exception as e:
+        bot.reply_to(mensaje, f"⚠️ Tuve un fallo procesando la solicitud: {e}")
+
+# ==========================================
+# 5. ARRANQUE DE TODOS LOS HILOS
+# ==========================================
 if __name__ == "__main__":
-  main()
+    print("Iniciando J.A.R.V.I.S. en la nube...")
+
+    # Hilo 1: Servidor web para mantener vivo Render
+    hilo_web = threading.Thread(target=correr_servidor_web, daemon=True)
+    hilo_web.start()
+
+    # Hilo 2: Reloj para mensajes automáticos diarios
+    hilo_reloj = threading.Thread(target=correr_reloj, daemon=True)
+    hilo_reloj.start()
+
+    # Aviso inicial cada vez que se reinicia o despliega en Render
+    if TELEGRAM_CHAT_ID:
+        try:
+            bot.send_message(TELEGRAM_CHAT_ID, "🟢 *J.A.R.V.I.S. reiniciado y conectado en la nube.*", parse_mode="Markdown")
+        except Exception as e:
+            print(f"No se pudo enviar aviso inicial: {e}")
+
+    # Hilo principal: Escuchar mensajes de Telegram sin parar
+    bot.infinity_polling(timeout=60, long_polling_timeout=60)
