@@ -6,7 +6,7 @@ import schedule
 import telebot
 from flask import Flask
 from google import genai
-
+from gtts import gTTS
 # ==========================================
 # 1. CONFIGURACIÓN Y VARIABLES DE ENTORNO
 # ==========================================
@@ -20,6 +20,19 @@ if not TELEGRAM_TOKEN or not CLAVE_API:
 # Inicializamos el bot de Telegram y el cliente de Gemini
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = genai.Client(api_key=CLAVE_API)
+def enviar_voz(chat_id, texto):
+    if not texto or not texto.strip():
+        return
+    archivo = "jarvis_voz.mp3"
+    tts = gTTS(text=texto[:800], lang="es")
+    tts.save(archivo)
+    try:
+        with open(archivo, "rb") as audio:
+            bot.send_audio(chat_id, audio)
+    finally:
+        if os.path.exists(archivo):
+            os.remove(archivo)
+
 
 # Personalidad de J.A.R.V.I.S.
 INSTRUCCIONES_JARVIS = (
@@ -91,6 +104,8 @@ def reporte_automatico():
             f"🤖 *Reporte automático de J.A.R.V.I.S.:*\n{texto_reporte}",
             parse_mode="Markdown"
         )
+                enviar_voz(TELEGRAM_CHAT_ID, texto_reporte)
+
     except Exception as e:
         print(f"Error enviando reporte automatico: {e}")
 
