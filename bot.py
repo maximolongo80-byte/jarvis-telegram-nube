@@ -104,8 +104,7 @@ def reporte_automatico():
             f"🤖 *Reporte automático de J.A.R.V.I.S.:*\n{texto_reporte}",
             parse_mode="Markdown"
         )
-                enviar_voz(TELEGRAM_CHAT_ID, texto_reporte)
-
+enviar_voz(TELEGRAM_CHAT_ID, texto_reporte)
     except Exception as e:
         print(f"Error enviando reporte automatico: {e}")
 
