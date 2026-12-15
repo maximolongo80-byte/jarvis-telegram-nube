@@ -104,10 +104,9 @@ def reporte_automatico():
             f"🤖 *Reporte automático de J.A.R.V.I.S.:*\n{texto_reporte}",
             parse_mode="Markdown"
         )
-enviar_voz(TELEGRAM_CHAT_ID, texto_reporte)
-
-    except Exception as e:
-        print(f"Error enviando reporte automatico: {e}")
+    enviar_voz(TELEGRAM_CHAT_ID, texto_reporte)
+except Exception as e:
+    print(f"Error enviando reporte automatico: {e}")
 
 def correr_reloj():
     # En Render la hora del servidor suele ser UTC (3 horas adelante de Argentina).
