@@ -63,6 +63,38 @@ def construir_prompt_con_historial(chat_id, mensaje_actual):
         f"Mensaje actual del usuario: {mensaje_actual}"
     )
 
+def consultar_gemini_y_responder(mensaje, texto_consulta, forzar_audio=False):
+    chat_id = mensaje.chat.id
+    texto_minuscula = texto_consulta.lower()
+
+    pide_audio = forzar_audio or any(
+        frase in texto_minuscula
+        for frase in ["mandame un audio", "manda un audio", "en audio", "por audio", "nota de voz"]
+    )
+
+    try:
+        bot.send_chat_action(chat_id, "typing")
+        prompt_completo = construir_prompt_con_historial(chat_id, texto_consulta)
+        respuesta = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt_completo
+        )
+        texto_respuesta = (respuesta.text or "No pude generar una respuesta en este momento.").strip()
+
+        guardar_en_historial(chat_id, "Usuario", texto_consulta)
+        guardar_en_historial(chat_id, "J.A.R.V.I.S.", texto_respuesta)
+
+        enviar_respuesta_larga(chat_id, texto_respuesta, reply_to_id=mensaje.message_id)
+
+        if pide_audio:
+            try:
+                bot.send_chat_action(chat_id, "upload_audio")
+                enviar_voz(chat_id, texto_respuesta)
+            except Exception as e:
+                bot.send_message(chat_id, f"⚠️ No pude generar el audio: {e}")
+    except Exception as e:
+        bot.reply_to(mensaje, f"⚠️ Tuve un fallo procesando la solicitud: {e}")
+
 # ==========================================
 # 2. MINI SERVIDOR WEB (PARA QUE RENDER NO LO DUERMA)
 # ==========================================
@@ -171,6 +203,7 @@ def bienvenida(mensaje):
         "⚡ *Sistemas J.A.R.V.I.S. en línea y actualizados.*\n\n"
         "Podés hablarme de lo que quieras o usar estos comandos:\n"
         "• `/estado` — Verifica que el bot y los servicios estén activos.\n"
+        "• `/audio [mensaje]` — Te responde con texto y mensaje de voz.\n"
         "• `/limpiar` — Borra la memoria reciente de nuestra charla.\n"
         "• `youtube [canción o video]` — Te mando el enlace directo de búsqueda.\n"
         "• Cualquier duda, tarea, idea o charla normal."
@@ -186,6 +219,14 @@ def comando_estado(mensaje):
         "⏰ *Reporte diario:* Programado automáticamente"
     )
     bot.reply_to(mensaje, texto, parse_mode="Markdown")
+
+@bot.message_handler(commands=["audio"])
+def comando_audio(mensaje):
+    partes = (mensaje.text or "").split(maxsplit=1)
+    if len(partes) < 2 or not partes[1].strip():
+        bot.reply_to(mensaje, "🎙️ Escribí algo después de `/audio`, por ejemplo: `/audio contame un dato curioso`", parse_mode="Markdown")
+        return
+    consultar_gemini_y_responder(mensaje, partes[1].strip(), forzar_audio=True)
 
 @bot.message_handler(commands=["limpiar"])
 def comando_limpiar(mensaje):
@@ -217,22 +258,8 @@ def responder_mensaje(mensaje):
         bot.reply_to(mensaje, respuesta_yt, parse_mode="Markdown")
         return
 
-    # Respuesta inteligente con Gemini
-    try:
-        bot.send_chat_action(chat_id, "typing")
-        prompt_completo = construir_prompt_con_historial(chat_id, texto_usuario)
-        respuesta = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=prompt_completo
-        )
-        texto_respuesta = (respuesta.text or "No pude generar una respuesta en este momento.").strip()
-
-        guardar_en_historial(chat_id, "Usuario", texto_usuario)
-        guardar_en_historial(chat_id, "J.A.R.V.I.S.", texto_respuesta)
-
-        enviar_respuesta_larga(chat_id, texto_respuesta, reply_to_id=mensaje.message_id)
-    except Exception as e:
-        bot.reply_to(mensaje, f"⚠️ Tuve un fallo procesando la solicitud: {e}")
+    # Respuesta inteligente con Gemini (y audio si se pide)
+    consultar_gemini_y_responder(mensaje, texto_usuario, forzar_audio=False)
 
 # ==========================================
 # 6. ARRANQUE DE TODOS LOS HILOS
