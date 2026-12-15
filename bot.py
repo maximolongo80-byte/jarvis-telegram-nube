@@ -7,6 +7,7 @@ import telebot
 from flask import Flask
 from google import genai
 from gtts import gTTS
+
 # ==========================================
 # 1. CONFIGURACIÓN Y VARIABLES DE ENTORNO
 # ==========================================
@@ -20,6 +21,7 @@ if not TELEGRAM_TOKEN or not CLAVE_API:
 # Inicializamos el bot de Telegram y el cliente de Gemini
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = genai.Client(api_key=CLAVE_API)
+
 def enviar_voz(chat_id, texto):
     if not texto or not texto.strip():
         return
@@ -33,7 +35,6 @@ def enviar_voz(chat_id, texto):
         if os.path.exists(archivo):
             os.remove(archivo)
 
-
 # Personalidad de J.A.R.V.I.S.
 INSTRUCCIONES_JARVIS = (
     "Sos J.A.R.V.I.S., un asistente virtual inteligente, leal, claro y con un toque "
@@ -42,7 +43,7 @@ INSTRUCCIONES_JARVIS = (
     "fáciles de leer en el celular."
 )
 
-# Memoria corta por chat para mantener contexto recente
+# Memoria corta por chat para mantener contexto reciente
 historial_chats = {}
 MAX_MENSAJES_HISTORIAL = 10
 
@@ -104,9 +105,9 @@ def reporte_automatico():
             f"🤖 *Reporte automático de J.A.R.V.I.S.:*\n{texto_reporte}",
             parse_mode="Markdown"
         )
-    enviar_voz(TELEGRAM_CHAT_ID, texto_reporte)
-except Exception as e:
-    print(f"Error enviando reporte automatico: {e}")
+        enviar_voz(TELEGRAM_CHAT_ID, texto_reporte)
+    except Exception as e:
+        print(f"Error enviando reporte automatico: {e}")
 
 def correr_reloj():
     # En Render la hora del servidor suele ser UTC (3 horas adelante de Argentina).
